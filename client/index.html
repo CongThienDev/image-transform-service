@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ImgPress — Image Compressor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+</head>
+<body>
+<div class="page">
+  <div class="hero">
+    <div class="brand">
+      <p class="brand-eyebrow">Local image optimizer</p>
+      <h1>Img<em>Press</em></h1>
+      <p class="brand-sub">Nén ảnh hàng loạt trên trình duyệt với preset nhanh, so sánh before/after và tải ZIP một chạm.</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div id="drop-zone">
+      <input type="file" id="file-input" accept="image/*" multiple>
+      <h2>Drop images here</h2>
+      <p>or click to browse • up to 20 files, 50 MB each</p>
+    </div>
+
+    <div class="controls">
+      <div class="pill-group">
+        <button class="pill active" data-val="auto">Auto</button>
+        <button class="pill" data-val="webp">WebP</button>
+        <button class="pill" data-val="avif">AVIF</button>
+        <button class="pill" data-val="jpeg">JPEG</button>
+        <button class="pill" data-val="png">PNG</button>
+      </div>
+      <div class="quality-wrap">
+        <label for="q-range">Quality</label>
+        <input type="range" id="q-range" min="1" max="100" value="80" step="1">
+        <span id="quality-val">80</span>
+      </div>
+      <select id="width-sel">
+        <option value="9999" selected>Original</option>
+        <option value="2400">2400px</option>
+        <option value="1600">1600px</option>
+        <option value="1200">1200px</option>
+        <option value="800">800px</option>
+      </select>
+      <button id="recompress-btn" title="Apply changes">Apply</button>
+    </div>
+  </div>
+
+  <div id="file-list"></div>
+
+  <div id="summary">
+    <div class="summary-grid">
+      <div><div class="stat-val" id="s-orig">—</div><div class="stat-label">Original</div></div>
+      <div><div class="stat-val" id="s-comp">—</div><div class="stat-label">Compressed</div></div>
+      <div><div class="stat-val green" id="s-ratio">—</div><div class="stat-label">Saved</div></div>
+      <button class="dl-zip-btn" id="dl-zip-btn">
+        <span id="dl-label">Download all</span>
+      </button>
+      <a class="clear-link" id="clear-link">Clear all</a>
+    </div>
+  </div>
+
+  <div class="footer">
+    JPEG • PNG • WebP • AVIF • GIF • TIFF • BMP • HEIC • ICO<br>
+    Lossless • Lossy • Palette quantization • EXIF strip • Auto resize
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
