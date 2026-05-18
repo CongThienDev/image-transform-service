@@ -20,16 +20,22 @@
   </div>
 
   <div class="panel">
+    <div class="flow-steps">
+      <div class="step-chip step-chip-active" id="step-format">Step 1: Choose output type</div>
+      <div class="step-chip" id="step-upload">Step 2: Upload images</div>
+    </div>
+    <p class="flow-hint" id="flow-hint">Tip: pick WebP first for best speed/size balance.</p>
+
     <div id="drop-zone">
       <input type="file" id="file-input" accept="image/*" multiple>
-      <h2>Drop images here</h2>
-      <p>or click to browse • up to 20 files, 50 MB each</p>
+      <h2 id="drop-title">Select output format first</h2>
+      <p id="drop-sub">Step 1 is required before upload</p>
     </div>
 
     <div class="controls">
       <div class="pill-group">
         <button class="pill" data-val="auto">Auto</button>
-        <button class="pill active" data-val="webp">WebP</button>
+        <button class="pill" data-val="webp">WebP</button>
         <button class="pill" data-val="avif">AVIF</button>
         <button class="pill" data-val="jpeg">JPEG</button>
         <button class="pill" data-val="png">PNG</button>

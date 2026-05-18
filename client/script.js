@@ -8,7 +8,8 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
  
   let items   = []   // { id: string, file: File, originalSize: number }[]
   let results = {}   // id → result
-  let fmt = 'webp'
+  let fmt = ''
+  let isFormatSelected = false
   let settingsDirty = false
  
   const fileList      = document.getElementById('file-list')
@@ -22,8 +23,35 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
   const recompressBtn = document.getElementById('recompress-btn')
   const dropZone      = document.getElementById('drop-zone')
   const fileInput     = document.getElementById('file-input')
+  const dropTitle     = document.getElementById('drop-title')
+  const dropSub       = document.getElementById('drop-sub')
+  const stepFormat    = document.getElementById('step-format')
+  const stepUpload    = document.getElementById('step-upload')
+  const flowHint      = document.getElementById('flow-hint')
  
   const uid = () => Math.random().toString(36).slice(2, 10)
+
+  function setUploadLocked(locked) {
+    dropZone.classList.toggle('locked', locked)
+    fileInput.disabled = locked
+    if (locked) {
+      dropTitle.textContent = 'Select output format first'
+      dropSub.textContent = 'Step 1 is required before upload'
+      stepFormat.className = 'step-chip step-chip-active'
+      stepUpload.className = 'step-chip'
+      flowHint.textContent = 'Choose a target type above to unlock upload.'
+      return
+    }
+    dropTitle.textContent = 'Drop images here'
+    dropSub.textContent = `Converting to ${String(fmt).toUpperCase()} • click to browse • up to 20 files, 50 MB each`
+    stepFormat.className = 'step-chip step-chip-done'
+    stepUpload.className = 'step-chip step-chip-active'
+    flowHint.textContent = `Output locked to ${String(fmt).toUpperCase()}. You can upload now.`
+  }
+
+  function ensureFormatSelected() {
+    return isFormatSelected
+  }
 
   // ── Concurrency queue ─────────────────────────────────────────────────────────
 
@@ -68,6 +96,8 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
     document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'))
     btn.classList.add('active')
     fmt = btn.dataset.val
+    isFormatSelected = true
+    setUploadLocked(false)
     markDirty()
   }
  
@@ -93,10 +123,31 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
  
   // ── Drop / pick ──────────────────────────────────────────────────────────────
  
-  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over') })
+  dropZone.addEventListener('dragover', e => {
+    e.preventDefault()
+    if (!isFormatSelected) return
+    dropZone.classList.add('drag-over')
+  })
   dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'))
-  dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); handleFiles([...e.dataTransfer.files]) })
-  fileInput.addEventListener('change', () => { handleFiles([...fileInput.files]); fileInput.value = '' })
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault()
+    dropZone.classList.remove('drag-over')
+    if (!ensureFormatSelected()) return
+    handleFiles([...e.dataTransfer.files])
+  })
+  dropZone.addEventListener('click', (e) => {
+    if (isFormatSelected) return
+    e.preventDefault()
+    ensureFormatSelected()
+  })
+  fileInput.addEventListener('change', () => {
+    if (!ensureFormatSelected()) {
+      fileInput.value = ''
+      return
+    }
+    handleFiles([...fileInput.files])
+    fileInput.value = ''
+  })
  
   function handleFiles(newFiles) {
     const imgs = newFiles.filter(f => f.type.startsWith('image/')).slice(0, 20 - items.length)
@@ -416,3 +467,5 @@ if (!r.error && pct > 0 && r.data) {
   })
 
   recompressBtn.addEventListener('click', recompress)
+
+  setUploadLocked(true)
