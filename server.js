@@ -4,11 +4,29 @@ import express from 'express'
 import multer from 'multer'
 import sharp from 'sharp'
 import path from 'path'
+import { existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 
 dotenv.config()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+function resolveClientDir() {
+  const candidates = [
+    path.join(process.cwd(), 'client'),
+    path.join(__dirname, 'client'),
+    path.join(__dirname, '../client')
+  ]
+  return candidates.find((dir) => {
+    try {
+      return Boolean(dir) && existsSync(path.join(dir, 'index.html'))
+    } catch {
+      return false
+    }
+  }) || path.join(process.cwd(), 'client')
+}
+
+const clientDir = resolveClientDir()
 
 const config = {
   PORT: parseInt(process.env.PORT || '3000'),
@@ -155,10 +173,10 @@ app.use((req, res, next) => {
 
 
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '../client/index.html'))
+  res.sendFile(path.join(clientDir, 'index.html'))
 })
 
-app.use(express.static(path.join(__dirname, '../client')))
+app.use(express.static(clientDir))
 
 
 app.post('/compress/one', compressTimeout, upload.single('file'), async (req, res) => {
