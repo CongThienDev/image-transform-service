@@ -194,19 +194,27 @@ app.post('/compress/one', compressTimeout, upload.single('file'), async (req, re
   }
 })
 
-// ─── Start ────────────────────────────────────────────────────────────────────
+export { app, config }
 
-const PORT = config.PORT
-const serverTimeout = config.SERVER_TIMEOUT_MS
-const keepAliveTimeout = config.KEEP_ALIVE_TIMEOUT_MS
-const headersTimeout = config.HEADERS_TIMEOUT_MS
+export function startServer() {
+  const PORT = config.PORT
+  const serverTimeout = config.SERVER_TIMEOUT_MS
+  const keepAliveTimeout = config.KEEP_ALIVE_TIMEOUT_MS
+  const headersTimeout = config.HEADERS_TIMEOUT_MS
 
-const server = http.createServer(app)
+  const server = http.createServer(app)
 
-server.timeout          = serverTimeout
-server.keepAliveTimeout = keepAliveTimeout
-server.headersTimeout   = headersTimeout
+  server.timeout = serverTimeout
+  server.keepAliveTimeout = keepAliveTimeout
+  server.headersTimeout = headersTimeout
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`image service running on :${PORT} (request timeout: ${server.timeout / 1000}s)`)
-})
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`image service running on :${PORT} (request timeout: ${server.timeout / 1000}s)`)
+  })
+
+  return server
+}
+
+if (process.env.VERCEL !== '1') {
+  startServer()
+}
