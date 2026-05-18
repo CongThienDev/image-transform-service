@@ -58,6 +58,7 @@ const upload = multer({
 
 sharp.cache(false)
 sharp.concurrency(config.SHARP_CONCURRENCY)
+sharp.simd(true)
 
 const MAX_SIDE_PX = config.MAX_IMAGE_SIDE_PX
 const MAX_MEGAPIXELS = config.MAX_IMAGE_MEGAPIXELS
@@ -88,9 +89,7 @@ function parseNumber(value, fallback) {
   return Number.isNaN(n) ? fallback : n
 }
 
-async function analyzeImage(buffer) {
-  const meta = await sharp(buffer, { failOn: 'none' }).metadata()
-
+function normalizeMetadata(meta) {
   const w = meta.width  ?? 0
   const h = meta.height ?? 0
 
@@ -128,37 +127,36 @@ async function compressImage(buffer, options = {}) {
   const defaultQuality = config.DEFAULT_QUALITY
   const defaultWidth = config.DEFAULT_WIDTH
   const { format = 'webp', quality = defaultQuality, width = defaultWidth } = options
-  const info = await analyzeImage(buffer)
+  const pipeline = sharp(buffer, { failOn: 'none', animated: true })
+  const info = normalizeMetadata(await pipeline.metadata())
   const q = smartQuality(quality, info)
-
-  let pipeline = sharp(buffer, { failOn: 'none', animated: info.isAnimated })
-    .withMetadata({ exif: {} })
+  let outputPipeline = pipeline.withMetadata({ exif: {} })
 
   if (info.width > width) {
-    pipeline = pipeline.resize({ width, withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
+    outputPipeline = outputPipeline.resize({ width, withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
   }
 
-  if (info.space !== 'srgb') pipeline = pipeline.toColorspace('srgb')
+  if (info.space !== 'srgb') outputPipeline = outputPipeline.toColorspace('srgb')
 
   let mime
   if (format === 'jpeg' || format === 'jpg') {
-    pipeline = pipeline.jpeg({ quality: q, mozjpeg: true, progressive: true, optimiseCoding: true, trellisQuantisation: true, overshootDeringing: true, optimiseScans: true })
+    outputPipeline = outputPipeline.jpeg({ quality: q, mozjpeg: true, progressive: true, optimiseCoding: true, trellisQuantisation: true, overshootDeringing: true, optimiseScans: true })
     mime = 'image/jpeg'
   } else if (format === 'png') {
-    pipeline = pipeline.png({ compressionLevel: 9, adaptiveFiltering: true, palette: true, quality: q, effort: 10, dither: smartDither(q) })
+    outputPipeline = outputPipeline.png({ compressionLevel: 8, adaptiveFiltering: true, palette: true, quality: q, effort: 6, dither: smartDither(q) })
     mime = 'image/png'
   } else if (format === 'avif') {
-    pipeline = pipeline.avif({ quality: Math.min(q, 70), effort: 6, chromaSubsampling: '4:2:0', lossless: false })
+    outputPipeline = outputPipeline.avif({ quality: Math.min(q, 70), effort: 4, chromaSubsampling: '4:2:0', lossless: false })
     mime = 'image/avif'
   } else if (format === 'gif') {
-    pipeline = pipeline.gif({ effort: 10, dither: smartDither(q), interFrameMaxError: 8 })
+    outputPipeline = outputPipeline.gif({ effort: 7, dither: smartDither(q), interFrameMaxError: 8 })
     mime = 'image/gif'
   } else {
-    pipeline = pipeline.webp({ quality: q, alphaQuality: Math.min(q + 5, 100), smartSubsample: true, effort: 6, lossless: false, nearLossless: false, preset: 'photo' })
+    outputPipeline = outputPipeline.webp({ quality: q, alphaQuality: Math.min(q + 5, 100), smartSubsample: true, effort: 4, lossless: false, nearLossless: false, preset: 'photo' })
     mime = 'image/webp'
   }
 
-  const output = await pipeline.toBuffer({ resolveWithObject: true })
+  const output = await outputPipeline.toBuffer({ resolveWithObject: true })
   return { buffer: output.data, info: output.info, mime }
 }
 

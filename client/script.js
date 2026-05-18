@@ -8,7 +8,7 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
  
   let items   = []   // { id: string, file: File, originalSize: number }[]
   let results = {}   // id → result
-  let fmt = 'auto'
+  let fmt = 'webp'
   let settingsDirty = false
  
   const fileList      = document.getElementById('file-list')
@@ -27,9 +27,14 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
 
   // ── Concurrency queue ─────────────────────────────────────────────────────────
 
-  const CONCURRENCY = 1   // sequential: 1 file at a time to avoid request timeout
   let activeCount = 0
   const queue = []
+
+  function getConcurrency() {
+    // AVIF/GIF is CPU-heavy; keep sequential to avoid runtime contention.
+    if (fmt === 'avif' || fmt === 'gif') return 1
+    return 2
+  }
 
   function enqueue(id, file) {
     queue.push({ id, file })
@@ -37,7 +42,8 @@ const API_BASE = window.location.origin || 'http://localhost:3000'
   }
 
   function drain() {
-    while (activeCount < CONCURRENCY && queue.length) {
+    const limit = getConcurrency()
+    while (activeCount < limit && queue.length) {
       const { id, file } = queue.shift()
       activeCount++
       compressOne(id, file).finally(() => {
