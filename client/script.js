@@ -1,6 +1,6 @@
 const API_BASE = window.location.origin || 'http://localhost:3000'
 
-  // Pre-load fflate ngay khi trang tải để Download All không bị delay
+  // Preload fflate on page load so "Download all" is instant.
   let _zipSync = null
   import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js')
     .then(m => { _zipSync = m.zipSync })
