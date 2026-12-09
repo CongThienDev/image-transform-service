@@ -1,471 +1,367 @@
-const API_BASE = window.location.origin || 'http://localhost:3000'
+import { isImage, isVideo, compressImage, processVideo, preloadVideoEngine, videoInfo, estimateVideoSize, MAX_IMAGE_MB, MAX_VIDEO_MB } from './engine.js'
 
-  // Preload fflate on page load so "Download all" is instant.
-  let _zipSync = null
-  import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js')
-    .then(m => { _zipSync = m.zipSync })
-    .catch(() => {})
- 
-  let items   = []   // { id: string, file: File, originalSize: number }[]
-  let results = {}   // id → result
-  let fmt = ''
-  let isFormatSelected = false
-  let settingsDirty = false
- 
-  const fileList      = document.getElementById('file-list')
-  const qRange        = document.getElementById('q-range')
-  const qVal          = document.getElementById('quality-val')
-  const summary       = document.getElementById('summary')
-  const widthSel      = document.getElementById('width-sel')
-  const dlZipBtn      = document.getElementById('dl-zip-btn')
-  const dlLabel       = document.getElementById('dl-label')
-  const clearLink     = document.getElementById('clear-link')
-  const recompressBtn = document.getElementById('recompress-btn')
-  const dropZone      = document.getElementById('drop-zone')
-  const fileInput     = document.getElementById('file-input')
-  const dropTitle     = document.getElementById('drop-title')
-  const dropSub       = document.getElementById('drop-sub')
-  const stepFormat    = document.getElementById('step-format')
-  const stepUpload    = document.getElementById('step-upload')
-  const flowHint      = document.getElementById('flow-hint')
- 
-  const uid = () => Math.random().toString(36).slice(2, 10)
+const MAX_FILES = 20
+const FFLATE = 'https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js'
+const $ = (s) => document.querySelector(s)
+const items = [] // { id, file, kind, url, el, result?, outUrl? }
+let nextId = 0
+let running = false
+let showResults = false // step 3 view; 'Đổi tuỳ chọn' goes back to step 2
+let step = 1
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function setUploadLocked(locked) {
-    dropZone.classList.toggle('locked', locked)
-    fileInput.disabled = locked
-    if (locked) {
-      dropTitle.textContent = 'Select output format first'
-      dropSub.textContent = 'Step 1 is required before upload'
-      stepFormat.className = 'step-chip step-chip-active'
-      stepUpload.className = 'step-chip'
-      flowHint.textContent = 'Choose a target type above to unlock upload.'
-      return
+$('#max-img').textContent = MAX_IMAGE_MB
+$('#max-vid').textContent = MAX_VIDEO_MB
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const fmt = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB'
+const val = (name) => document.querySelector(`input[name="${name}"]:checked`).value
+const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+
+function setStep(n) {
+  for (let i = 1; i <= 3; i++) {
+    const li = $('#st-' + i)
+    li.classList.toggle('active', i === n)
+    li.classList.toggle('done', i < n)
+    li.toggleAttribute('aria-current', i === n)
+  }
+}
+
+function notice(msg) {
+  const n = $('#notice')
+  n.textContent = msg
+  n.hidden = !msg
+}
+
+// Show sub-options matching the selected goal radios.
+function syncOptions() {
+  document.querySelectorAll('[data-for]').forEach((el) => {
+    const [name, v] = el.dataset.for.split('=')
+    el.hidden = val(name) !== v
+  })
+  document.querySelectorAll('[data-hide-for]').forEach((el) => {
+    const [name, v] = el.dataset.hideFor.split('=')
+    el.hidden = val(name) === v
+  })
+}
+document.addEventListener('change', () => { syncOptions(); updateEstimates() })
+$('#vid-max').addEventListener('input', () => updateEstimates())
+syncOptions()
+
+// ── Adding files ──────────────────────────────────────────────────────────────
+function addFiles(list) {
+  const skipped = []
+  for (const file of list) {
+    const kind = isImage(file) ? 'image' : isVideo(file) ? 'video' : null
+    if (!kind) { skipped.push(`"${file.name}" không phải ảnh hoặc video`); continue }
+    const max = kind === 'image' ? MAX_IMAGE_MB : MAX_VIDEO_MB
+    if (file.size > max * 1048576) { skipped.push(`"${file.name}" lớn hơn ${max} MB`); continue }
+    if (items.length >= MAX_FILES) { skipped.push(`Chỉ xử lý tối đa ${MAX_FILES} file mỗi lần, các file còn lại đã bỏ qua`); break }
+    const it = { id: nextId++, file, kind, url: URL.createObjectURL(file) }
+    items.push(it)
+    renderCard(it)
+    if (kind === 'video') {
+      preloadVideoEngine()
+      videoInfo(file).then((info) => { it.info = info; updateEstimates() }, () => {})
     }
-    dropTitle.textContent = 'Drop images here'
-    dropSub.textContent = `Converting to ${String(fmt).toUpperCase()} • click to browse • up to 20 files, 50 MB each`
-    stepFormat.className = 'step-chip step-chip-done'
-    stepUpload.className = 'step-chip step-chip-active'
-    flowHint.textContent = `Output locked to ${String(fmt).toUpperCase()}. You can upload now.`
   }
+  updateEstimates()
+  notice(skipped.length ? 'Một số file chưa được thêm: ' + skipped.join('; ') + '.' : '')
+  refresh()
+}
 
-  function ensureFormatSelected() {
-    return isFormatSelected
+function renderCard(it) {
+  const li = document.createElement('li')
+  li.className = 'item'
+  const media = it.kind === 'video'
+    ? `<video src="${it.url}" muted playsinline preload="metadata"></video>`
+    : `<img src="${it.url}" alt="">`
+  li.innerHTML = `
+    <div class="thumb">${media}<span class="ok-badge" aria-hidden="true"><svg><use href="#i-check"/></svg></span></div>
+    <div class="info">
+      <p class="name" title="${esc(it.file.name)}">${esc(it.file.name)}</p>
+      <p class="meta"><span class="tag">${it.kind === 'video' ? 'Video' : 'Ảnh'}</span> ${fmt(it.file.size)}<span class="out"></span></p>
+      <p class="est muted" aria-live="polite"></p>
+      <div class="bar" hidden><div></div></div>
+      <p class="status muted" aria-live="polite"></p>
+    </div>
+    <div class="item-actions">
+      <a class="btn primary dl" hidden><svg aria-hidden="true"><use href="#i-down"/></svg> Tải về</a>
+      <button class="btn ghost rm" aria-label="Xoá ${esc(it.file.name)}"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="preview" hidden></div>`
+  li.querySelector('.rm').onclick = () => removeItem(it)
+  it.el = li
+  $('#results').append(li)
+}
+
+function removeItem(it) {
+  URL.revokeObjectURL(it.url)
+  if (it.outUrl) URL.revokeObjectURL(it.outUrl)
+  it.el.remove()
+  items.splice(items.indexOf(it), 1)
+  refresh()
+}
+
+function refresh() {
+  const done = items.filter((i) => i.result)
+  const next = !items.length ? 1 : showResults && (running || done.length) ? 3 : 2
+  // View Transitions animate the screen swap natively; skip when unsupported or motion is reduced.
+  // A newer transition skips the previous one; that rejection is expected, not an error.
+  if (next !== step && document.startViewTransition && !reduceMotion) document.startViewTransition(() => render(next, done)).ready.catch(() => {})
+  else render(next, done)
+}
+
+function render(next, done) {
+  step = next
+  const has = (k) => items.some((i) => i.kind === k)
+  $('.page').dataset.step = step
+  $('#landing').hidden = step !== 1
+  $('#work').hidden = step === 1
+  $('#dock').hidden = step === 1
+  $('#options').hidden = step === 3
+  $('#img-opts').hidden = !has('image')
+  $('#vid-opts').hidden = !has('video')
+  $('#start').hidden = step === 3
+  $('#start').disabled = running
+  $('#start').textContent = running ? 'Đang xử lý…' : done.length ? 'Chạy lại' : 'Bắt đầu'
+  $('#zip').hidden = step !== 3
+  $('#zip').disabled = running || !done.length
+  $('#zip').lastChild.textContent = done.length === 1 ? ' Tải về' : ' Tải tất cả (ZIP)'
+  $('#again').hidden = step !== 3
+  $('#reset').disabled = running
+  $('#h-res').textContent = step === 3 ? 'Kết quả' : `File của bạn (${items.length})`
+  if (step === 3) {
+    const before = done.reduce((s, i) => s + i.file.size, 0)
+    const after = done.reduce((s, i) => s + i.result.blob.size, 0)
+    if (running || !done.length) { $('#summary-label').textContent = 'Đang xử lý'; $('#summary').textContent = `${done.length}/${items.length} file xong` }
+    else setSummary('Đã xong', before, after, '')
+  } else refreshEstTotal()
+  setStep(step)
+}
+
+// Size line in the dock; the new size counts up/down to its value so the change is felt.
+let shownAfter = 0, countRaf
+function setSummary(label, before, after, approx) {
+  $('#summary-label').textContent = label
+  const pct = Math.round((1 - after / before) * 100)
+  $('#summary').innerHTML = `<span class="from">${fmt(before)}</span><span class="arrow" aria-hidden="true">→</span><b class="to">${approx}<span>${fmt(after)}</span></b>` +
+    (pct > 0 ? `<span class="pct good">−${pct}%</span>` : pct < 0 ? `<span class="pct warn">+${-pct}%</span>` : '')
+  const span = $('#summary .to span'), from = shownAfter
+  shownAfter = after
+  cancelAnimationFrame(countRaf)
+  if (reduceMotion || !from) return
+  const t0 = performance.now()
+  const tick = (t) => {
+    const k = Math.min((t - t0) / 500, 1), e = 1 - (1 - k) ** 3
+    span.textContent = fmt(Math.round(from + (after - from) * e))
+    if (k < 1) countRaf = requestAnimationFrame(tick)
   }
+  countRaf = requestAnimationFrame(tick)
+}
 
-  // ── Concurrency queue ─────────────────────────────────────────────────────────
+const drop = $('#drop')
+$('#file-input').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = '' })
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#file-input').click() } })
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over') })
+drop.addEventListener('dragleave', () => drop.classList.remove('over'))
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files) })
+window.addEventListener('dragover', (e) => e.preventDefault())
+window.addEventListener('drop', (e) => e.preventDefault())
 
-  let activeCount = 0
-  const queue = []
+// ── Processing ────────────────────────────────────────────────────────────────
+function imageOpts() {
+  const goal = val('img-goal'), quality = +val('img-q')
+  if (goal === 'convert') return { format: val('img-format'), quality, width: 0 }
+  if (goal === 'resize') return { format: 'auto', quality, width: +val('img-width') }
+  return { format: 'auto', quality, width: 0 }
+}
 
-  function getConcurrency() {
-    // AVIF/GIF is CPU-heavy; keep sequential to avoid runtime contention.
-    if (fmt === 'avif' || fmt === 'gif') return 1
-    return 2
+function videoOpts() {
+  const goal = val('vid-goal'), quality = val('vid-q'), muted = $('#vid-muted').checked
+  if (goal === 'gif') return { format: 'gif', start: +$('#gif-start').value || 0, duration: Math.max(1, +$('#gif-dur').value || 5), width: +$('#gif-width').value, fps: +$('#gif-fps').value }
+  if (goal === 'convert') return { format: val('vid-format'), quality, muted, width: 0 }
+  if (goal === 'resize') return { format: 'mp4', quality, muted, width: +val('vid-width') }
+  const cap = val('vid-cap'), maxMB = Math.max(+(cap === 'custom' ? $('#vid-max').value : cap) || 0, 0)
+  if (goal === 'convert') return { format: val('vid-format'), quality, muted, width: 0, maxMB }
+  if (goal === 'resize') return { format: 'mp4', quality, muted, width: +val('vid-width'), maxMB }
+  return { format: 'mp4', quality, muted, width: 0, maxMB }
+}
+
+// ── Size estimates (before converting) ────────────────────────────────────────
+// Images: a real trial encode (exact, reused by run()). Videos: a model from duration × pixels × preset.
+let estGen = 0, estTimer
+function updateEstimates() {
+  clearTimeout(estTimer)
+  estTimer = setTimeout(runEstimates, 300)
+}
+
+async function runEstimates() {
+  const gen = ++estGen, io = imageOpts(), vo = videoOpts(), key = JSON.stringify(io)
+  const show = (it, bytes, extra = '') => {
+    it.est = bytes
+    const d = Math.round((bytes / it.file.size - 1) * 100)
+    it.el.querySelector('.est').innerHTML = `Dự kiến: <b>${vo.maxMB && it.kind === 'video' ? '≤' : '≈'} ${fmt(bytes)}</b> ` +
+      (d < 0 ? `<span class="good">−${-d}%</span>` : d > 0 ? `<span class="warn">+${d}%</span>` : '') + extra
+    refreshEstTotal()
   }
-
-  function enqueue(id, file) {
-    queue.push({ id, file })
-    drain()
+  for (const it of items.filter((i) => i.kind === 'video')) {
+    if (!it.info) continue
+    const secs = Math.max(Math.min(vo.duration ?? Infinity, it.info.duration - (vo.start || 0)), 0)
+    const tooSmall = vo.maxMB && vo.format !== 'gif' && (vo.maxMB * 1048576 * 8 * 0.92) / secs - 48000 < 50000
+    show(it, estimateVideoSize(it.info, it.file.size, vo),
+      tooSmall ? ` <span class="warn">— ${vo.maxMB} MB quá nhỏ cho video dài ${Math.round(secs)} giây, hãy tăng giới hạn hoặc chọn Resize nhỏ hơn</span>` : '')
   }
+  for (const it of items.filter((i) => i.kind === 'image')) {
+    if (gen !== estGen) return // options changed again, a newer pass is running
+    if (it.preview?.key !== key) {
+      it.el.querySelector('.est').textContent = 'Đang tính dung lượng dự kiến…'
+      try { it.preview = { key, result: await compressImage(it.file, io) } } catch { it.el.querySelector('.est').textContent = ''; continue }
+      if (gen !== estGen) return
+    }
+    show(it, it.preview.result.blob.size, it.preview.result.keptOriginal ? ' <span class="warn">— định dạng này không nhẹ hơn được, hãy chọn WebP hoặc giảm kích thước</span>' : '')
+  }
+}
 
-  function drain() {
-    const limit = getConcurrency()
-    while (activeCount < limit && queue.length) {
-      const { id, file } = queue.shift()
-      activeCount++
-      compressOne(id, file).finally(() => {
-        activeCount--
-        drain()
+function refreshEstTotal() {
+  if (step === 3 || running) return
+  const known = items.filter((i) => i.est)
+  if (!known.length) { $('#summary-label').textContent = 'Dự kiến'; $('#summary').textContent = 'Đang tính…'; return }
+  const before = known.reduce((s, i) => s + i.file.size, 0), after = known.reduce((s, i) => s + i.est, 0)
+  setSummary('Dung lượng dự kiến', before, after, '≈ ')
+}
+
+function friendlyError(e, kind) {
+  const m = String(e?.message || e)
+  if (/cannot encode/i.test(m)) return 'Trình duyệt này chưa hỗ trợ định dạng đã chọn. Hãy thử WebP hoặc dùng Chrome bản mới.'
+  if (/target too small/i.test(m)) return `Không nén được xuống dưới ${videoOpts().maxMB} MB vì video quá dài. Hãy tăng giới hạn, chọn Resize nhỏ hơn hoặc bỏ âm thanh.`
+  if (/too large/i.test(m)) return `Video quá lớn để xử lý trên trình duyệt (tối đa ${MAX_VIDEO_MB} MB).`
+  if (/fetch|network|load/i.test(m)) return 'Không tải được bộ xử lý video. Kiểm tra mạng rồi bấm chạy lại.'
+  if (kind === 'video') return 'Không xử lý được video này (định dạng lạ hoặc file hỏng). Thử file khác hoặc chọn MP4.'
+  return 'Không đọc được ảnh này (file hỏng hoặc định dạng chưa hỗ trợ). Thử ảnh JPG/PNG khác.'
+}
+
+async function processItem(it, opts) {
+  const el = it.el, status = el.querySelector('.status'), bar = el.querySelector('.bar'), fill = bar.firstElementChild
+  if (it.outUrl) URL.revokeObjectURL(it.outUrl)
+  it.result = it.outUrl = null
+  el.className = 'item busy'
+  el.querySelector('.dl').hidden = true
+  el.querySelector('.preview').hidden = true
+  el.querySelector('.out').textContent = ''
+  bar.hidden = false
+  fill.style.width = '0%'
+  try {
+    if (it.kind === 'image') {
+      status.textContent = 'Đang xử lý…'
+      fill.style.width = '60%'
+      it.result = it.preview?.key === JSON.stringify(opts) ? it.preview.result : await compressImage(it.file, opts)
+    } else {
+      status.textContent = 'Đang chờ / tải bộ xử lý video (lần đầu ~30 MB)…'
+      it.result = await processVideo(it.file, opts, (r) => {
+        fill.style.width = Math.round(r * 100) + '%'
+        status.textContent = `Đang chuyển đổi… ${Math.round(r * 100)}%`
       })
     }
+    fill.style.width = '100%'
+    showResult(it)
+  } catch (e) {
+    console.warn(e)
+    el.className = 'item error'
+    status.textContent = friendlyError(e, it.kind)
   }
- 
-  // ── Controls ─────────────────────────────────────────────────────────────────
- 
-  qRange.addEventListener('input', () => { qVal.textContent = qRange.value; markDirty() })
-  widthSel.addEventListener('change', markDirty)
- 
-  function markDirty() {
-    if (!items.length) return
-    settingsDirty = true
-    recompressBtn.style.display = 'block'
-  }
- 
-  function setPill(btn) {
-    document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'))
-    btn.classList.add('active')
-    fmt = btn.dataset.val
-    isFormatSelected = true
-    setUploadLocked(false)
-    markDirty()
-  }
- 
-  function recompress() {
-    settingsDirty = false
-    recompressBtn.style.display = 'none'
-    results = {}
-    queue.length = 0
-    // Reset every card UI without touching DOM order
-    items.forEach(({ id }) => {
-      const pb = document.getElementById('pb-' + id)
-      const st = document.getElementById('st-' + id)
-      const cmp = document.getElementById('cmp-btn-' + id)
-      const dl = document.getElementById('dl-' + id)
-      if (pb) pb.style.display = 'block'
-      if (st) st.innerHTML = '<span class="badge badge-working">Optimising…</span>'
-      if (cmp) cmp.disabled = true
-      if (dl) dl.disabled = true
-    })
-    summary.style.display = 'none'
-    items.forEach(({ id, file }) => enqueue(id, file))
-  }
- 
-  // ── Drop / pick ──────────────────────────────────────────────────────────────
- 
-  dropZone.addEventListener('dragover', e => {
-    e.preventDefault()
-    if (!isFormatSelected) return
-    dropZone.classList.add('drag-over')
-  })
-  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'))
-  dropZone.addEventListener('drop', e => {
-    e.preventDefault()
-    dropZone.classList.remove('drag-over')
-    if (!ensureFormatSelected()) return
-    handleFiles([...e.dataTransfer.files])
-  })
-  dropZone.addEventListener('click', (e) => {
-    if (isFormatSelected) return
-    e.preventDefault()
-    ensureFormatSelected()
-  })
-  fileInput.addEventListener('change', () => {
-    if (!ensureFormatSelected()) {
-      fileInput.value = ''
-      return
-    }
-    handleFiles([...fileInput.files])
-    fileInput.value = ''
-  })
- 
-  function handleFiles(newFiles) {
-    const imgs = newFiles.filter(f => f.type.startsWith('image/')).slice(0, 20 - items.length)
-    if (!imgs.length) return
- 
-    imgs.forEach(file => {
-      const id = uid()
-      const item = { id, file, originalSize: file.size }
-      items.unshift(item)
-      prependCard(item)
-      enqueue(id, file)
-    })
-  }
- 
-  // ── Card DOM ──────────────────────────────────────────────────────────────────
- 
-  function prependCard({ id, file, originalSize }) {
-  const card = document.createElement('div')
-  card.className = 'file-card'
-  card.id = 'card-' + id
-
-  const thumb = document.createElement('img')
-  thumb.className = 'file-thumb'
-  const thumbUrl = URL.createObjectURL(file)
-  thumb.src = thumbUrl
-  thumb.alt = ''
-
-  const info = document.createElement('div')
-  info.className = 'file-info'
-  info.innerHTML = `
-    <div class="file-name">${file.name}</div>
-    <div class="file-size">${fmtBytes(originalSize)}</div>
-    <div class="progress-bar" id="pb-${id}" style="display:block">
-      <div class="progress-fill"></div>
-    </div>
-    <div class="file-status" id="st-${id}">
-      <span class="badge badge-working">Optimising…</span>
-    </div>`
-
-  const compareWrap = document.createElement('div')
-  compareWrap.className = 'compare-wrap'
-  compareWrap.id = 'cmp-' + id
-  compareWrap.style.height = '200px'
-  compareWrap.innerHTML = `
-    <div class="compare-before" id="cmp-before-${id}"></div>
-    <div class="compare-after" id="cmp-after-${id}"></div>
-    <div class="compare-divider" id="cmp-div-${id}"></div>
-    <div class="compare-handle" id="cmp-hdl-${id}"></div>
-    <span class="compare-label compare-label-before">Original</span>
-    <span class="compare-label compare-label-after">Compressed</span>`
-
-  const actions = document.createElement('div')
-  actions.className = 'card-actions'
-
-  const cmpBtn = document.createElement('button')
-  cmpBtn.className = 'icon-btn comp'
-  cmpBtn.id = 'cmp-btn-' + id
-  cmpBtn.title = 'Compare'
-  cmpBtn.innerHTML = '⇄'
-  cmpBtn.disabled = true
-  cmpBtn.addEventListener('click', () => toggleCompare(id))
-
-  const dlBtn = document.createElement('button')
-  dlBtn.className = 'icon-btn dl'
-  dlBtn.id = 'dl-' + id
-  dlBtn.title = 'Download'
-  dlBtn.innerHTML = '↓'
-  dlBtn.disabled = true
-  dlBtn.addEventListener('click', () => downloadSingle(id))
-
-  const rmBtn = document.createElement('button')
-  rmBtn.className = 'icon-btn rm'
-  rmBtn.title = 'Remove'
-  rmBtn.innerHTML = '×'
-  rmBtn.addEventListener('click', () => removeCard(id))
-
-  actions.append(cmpBtn, dlBtn, rmBtn)
-  card.append(thumb, info, actions)
-  card.style.flexWrap = 'wrap'
-  compareWrap.style.width = '100%'
-  compareWrap.style.marginTop = '10px'
-  card.append(compareWrap)
-
-  fileList.prepend(card)
-  document.getElementById('cmp-before-' + id).style.backgroundImage = `url('${thumbUrl}')`
-  initCompareDrag(id, compareWrap)
+  bar.hidden = true
+  refresh()
 }
 
-function toggleCompare(id) {
-  const wrap = document.getElementById('cmp-' + id)
-  const btn  = document.getElementById('cmp-btn-' + id)
-  if (!wrap) return
-  const isOpen = wrap.classList.contains('active')
-  wrap.classList.toggle('active', !isOpen)
-  btn.classList.toggle('active', !isOpen)
-  btn.textContent = isOpen ? '⇄' : '⇄'
+function showResult(it) {
+  const { el, file, result } = it
+  it.outUrl = URL.createObjectURL(result.blob)
+  const diff = result.blob.size / file.size - 1
+  const pct = Math.abs(Math.round(diff * 100))
+  el.className = 'item ok'
+  el.querySelector('.out').innerHTML = ` → <b>${fmt(result.blob.size)}</b> ` +
+    (!pct ? "" : diff < 0 ? `<span class="good">−${pct}%</span>` : diff > 0 ? `<span class="warn">+${pct}%</span>` : '')
+  el.querySelector('.status').textContent = result.keptOriginal
+    ? 'Ảnh đã tối ưu sẵn, giữ nguyên file gốc.'
+    : pct && diff > 0 ? `Xong — file mới lớn hơn bản gốc (thường gặp với GIF hoặc file gốc đã nhẹ). Muốn nhẹ hơn: chọn "Nhẹ nhất" hoặc kích thước nhỏ hơn.` : `Xong · ${result.format.toUpperCase()}`
+  const dl = el.querySelector('.dl')
+  dl.href = it.outUrl
+  dl.download = result.name
+  dl.hidden = false
+  dl.setAttribute('aria-label', 'Tải về ' + result.name)
+
+  const pv = el.querySelector('.preview')
+  pv.hidden = false
+  if (it.kind === 'image') {
+    pv.innerHTML = `
+      <div class="compare">
+        <img src="${it.url}" alt="Ảnh gốc">
+        <img class="after" src="${it.outUrl}" alt="Ảnh sau khi xử lý">
+        <span class="lbl l">Gốc</span><span class="lbl r">Mới</span>
+        <input type="range" min="0" max="100" value="50" aria-label="Kéo để so sánh ảnh gốc và ảnh mới">
+      </div>`
+    const cmp = pv.firstElementChild
+    const set = (v) => { cmp.style.setProperty('--pos', v + '%') }
+    cmp.querySelector('input').addEventListener('input', (e) => set(e.target.value))
+    set(50)
+  } else if (result.format === 'gif') {
+    pv.innerHTML = `<img src="${it.outUrl}" alt="GIF kết quả" class="out-media">`
+  } else {
+    pv.innerHTML = `<video src="${it.outUrl}" controls playsinline class="out-media"></video>`
+  }
 }
 
-function initCompareDrag(id, wrap) {
-  let dragging = false
+$('#start').addEventListener('click', run)
+$('#again').addEventListener('click', () => { showResults = false; refresh(); $('#options').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }) })
+$('#file-more').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = '' })
 
-  function setPosition(clientX) {
-    const rect = wrap.getBoundingClientRect()
-    let pct = (clientX - rect.left) / rect.width
-    pct = Math.max(0.02, Math.min(0.98, pct))
-    const pctPx = (pct * 100).toFixed(2) + '%'
-    document.getElementById('cmp-after-' + id).style.clipPath = `inset(0 0 0 ${(pct * 100).toFixed(2)}%)`
-    document.getElementById('cmp-div-' + id).style.left = pctPx
-    document.getElementById('cmp-hdl-' + id).style.left = pctPx
-  }
-
-  wrap.addEventListener('mousedown', e => { dragging = true; setPosition(e.clientX); e.preventDefault() })
-  wrap.addEventListener('touchstart', e => { dragging = true; setPosition(e.touches[0].clientX); e.preventDefault() }, { passive: false })
-
-  document.addEventListener('mousemove', e => { if (dragging) setPosition(e.clientX) })
-  document.addEventListener('touchmove', e => { if (dragging) setPosition(e.touches[0].clientX) }, { passive: false })
-
-  document.addEventListener('mouseup', () => { dragging = false })
-  document.addEventListener('touchend', () => { dragging = false })
+async function run() {
+  if (running || !items.length) return
+  running = true
+  showResults = true
+  refresh()
+  const io = imageOpts(), vo = videoOpts()
+  const vids = items.filter((i) => i.kind === 'video').map((i) => processItem(i, vo)) // engine queues them
+  for (const it of items.filter((i) => i.kind === 'image')) await processItem(it, io)
+  await Promise.all(vids)
+  running = false
+  showResults = true
+  refresh()
+  window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
 }
- 
-  function removeCard(id) {
-    const card = document.getElementById('card-' + id)
-    if (card) card.remove()
-    items = items.filter(it => it.id !== id)
-    delete results[id]
-    items.length ? updateSummary() : (summary.style.display = 'none', recompressBtn.style.display = 'none')
-  }
- 
-  // ── Compress one file ─────────────────────────────────────────────────────────
 
-  const FETCH_TIMEOUT_MS = 5 * 60 * 1000
-
-  async function fetchCompress(file, attempt = 0) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      const res = await fetch(
-        `${API_BASE}/compress/one?format=${fmt}&quality=${qRange.value}&width=${widthSel.value}`,
-        { method: 'POST', body: form, signal: controller.signal }
-      )
-      clearTimeout(timer)
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      return await res.json()
-    } catch (err) {
-      clearTimeout(timer)
-      if (attempt === 0 && (err.name === 'AbortError' || err.message.startsWith('HTTP 5'))) {
-        await new Promise(r => setTimeout(r, 1500))
-        return fetchCompress(file, 1)
-      }
-      throw err
+// ── Download all / reset ──────────────────────────────────────────────────────
+$('#zip').addEventListener('click', async () => {
+  const btn = $('#zip')
+  const done = items.filter((i) => i.result)
+  if (done.length === 1) return done[0].el.querySelector('.dl').click()
+  btn.disabled = true
+  btn.lastChild.textContent = ' Đang gói ZIP…'
+  try {
+    const { zipSync } = await import(FFLATE)
+    const files = {}
+    for (const it of items.filter((i) => i.result)) {
+      let name = it.result.name, n = 1
+      while (files[name]) name = it.result.name.replace(/(\.[^.]+)$/, `-${n++}$1`)
+      files[name] = [new Uint8Array(await it.result.blob.arrayBuffer()), { level: 0 }]
     }
+    const url = URL.createObjectURL(new Blob([zipSync(files)], { type: 'application/zip' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'ket-qua.zip' })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  } catch {
+    notice('Không tạo được file ZIP (cần mạng để tải thư viện nén). Bạn vẫn có thể tải từng file.')
   }
+  refresh()
+})
 
-  async function compressOne(id, file) {
-    try {
-      const r = await fetchCompress(file)
- 
-      const item = items.find(it => it.id === id)
-      r.originalSize = item ? item.originalSize : r.originalSize
- 
-      results[id] = r
- 
-      const pb = document.getElementById('pb-' + id)
-      const st = document.getElementById('st-' + id)
-      const dl = document.getElementById('dl-' + id)
-      if (pb) pb.style.display = 'none'
-      if (st) st.innerHTML = statusHtml(r)
-      const pct = Math.round((1 - r.compressedSize / r.originalSize) * 100)
-      if (dl && !r.error && pct > 0) dl.disabled = false
-if (!r.error && pct > 0 && r.data) {
-  const cmpBtn = document.getElementById('cmp-btn-' + id)
-  if (cmpBtn) cmpBtn.disabled = false
-  const mime = r.mime || 'image/webp'
-  const byteStr = atob(r.data)
-  const arr = new Uint8Array(byteStr.length)
-  for (let j = 0; j < byteStr.length; j++) arr[j] = byteStr.charCodeAt(j)
-  const compUrl = URL.createObjectURL(new Blob([arr], { type: mime }))
-  const afterEl = document.getElementById('cmp-after-' + id)
-  if (afterEl) afterEl.style.backgroundImage = `url('${compUrl}')`
-}
-    } catch (err) {
-      const pb = document.getElementById('pb-' + id)
-      const st = document.getElementById('st-' + id)
-      if (pb) pb.style.display = 'none'
-      if (st) st.innerHTML = `<span class="badge badge-error">Server offline — ${err.message}</span>`
-    }
- 
-    updateSummary()
-  }
- 
-  // ── Helpers ───────────────────────────────────────────────────────────────────
- 
-  function fmtBytes(b) {
-    if (b < 1024) return b + ' B'
-    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB'
-    return (b / 1048576).toFixed(2) + ' MB'
-  }
- 
-  function statusHtml(r) {
-    if (r.error) return `<span class="badge badge-error">Failed: ${r.message || 'unknown'}</span>`
-    const pct = Math.round((1 - r.compressedSize / r.originalSize) * 100)
-    if (pct <= 0) {
-      return `
-        <span class="badge badge-error">Already optimised</span>
-        <span style="font-size:0.65rem;color:var(--muted);line-height:1.4">Images are already optimized.</span>`
-    }
-    return `
-      <span class="badge badge-success">−${pct}%</span>
-      <span style="font-size:0.68rem;color:var(--muted)">${fmtBytes(r.originalSize)} → ${fmtBytes(r.compressedSize)}</span>`
-  }
- 
-  function updateSummary() {
-    const valid = Object.values(results).filter(r => {
-      if (!r || r.error) return false
-      const pct = Math.round((1 - r.compressedSize / r.originalSize) * 100)
-      return pct > 0
-    })
-    if (!valid.length) { summary.style.display = 'none'; return }
- 
-    const totalOrig = valid.reduce((s, r) => s + r.originalSize, 0)
-    const totalComp = valid.reduce((s, r) => s + r.compressedSize, 0)
-    const pct = Math.round((1 - totalComp / totalOrig) * 100)
- 
-    document.getElementById('s-orig').textContent  = fmtBytes(totalOrig)
-    document.getElementById('s-comp').textContent  = fmtBytes(totalComp)
-    document.getElementById('s-ratio').textContent = (pct >= 0 ? '−' : '+') + Math.abs(pct) + '%'
-    dlLabel.textContent = valid.length === 1 ? 'Download' : `Download all`
-    summary.style.display = 'block'
-  }
- 
-  // ── Download single ───────────────────────────────────────────────────────────
- 
-  function downloadSingle(id) {
-    const r = results[id]
-    if (!r || r.error || !r.data) return
-    const item = items.find(it => it.id === id)
-    const mime = r.mime || 'image/webp'
-    const ext  = mime.split('/')[1] || fmt
-    const base = (item?.file.name || 'image').replace(/\.[^.]+$/, '')
- 
-    const byteStr = atob(r.data)
-    const arr = new Uint8Array(byteStr.length)
-    for (let j = 0; j < byteStr.length; j++) arr[j] = byteStr.charCodeAt(j)
-    triggerDownload(URL.createObjectURL(new Blob([arr], { type: mime })), `${base}.${ext}`)
-  }
- 
-  // ── Download all ZIP ──────────────────────────────────────────────────────────
+$('#reset').addEventListener('click', () => {
+  if (running) return
+  ;[...items].forEach(removeItem)
+  showResults = false
+  notice('')
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+})
 
-  dlZipBtn.addEventListener('click', async () => {
-    dlZipBtn.disabled = true
-    dlLabel.innerHTML = '<span class="spin"></span> Preparing…'
-
-    const compressible = items.filter(it => {
-      const r = results[it.id]
-      if (!r || r.error) return false
-      return Math.round((1 - r.compressedSize / r.originalSize) * 100) > 0
-    })
-    if (!compressible.length) {
-      alert('No images to download.')
-      dlZipBtn.disabled = false
-      updateSummary()
-      return
-    }
-
-    try {
-      const zipSync = _zipSync || (await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js')).zipSync
-
-      const fileMap = {}
-      for (const it of compressible) {
-        const r = results[it.id]
-        const mime = r.mime || 'image/webp'
-        const ext  = mime.split('/')[1] || fmt
-        const base = it.file.name.replace(/\.[^.]+$/, '')
-        const byteStr = atob(r.data)
-        const arr = new Uint8Array(byteStr.length)
-        for (let j = 0; j < byteStr.length; j++) arr[j] = byteStr.charCodeAt(j)
-        fileMap[`${base}.${ext}`] = [arr, { level: 0 }]
-      }
-
-      const zipped = zipSync(fileMap)
-      const blob = new Blob([zipped], { type: 'application/zip' })
-      triggerDownload(URL.createObjectURL(blob), `imgpress-${Date.now()}.zip`)
-    } catch (err) {
-      alert('Download failed: ' + err.message)
-    }
-
-    dlZipBtn.disabled = false
-    updateSummary()
-  })
- 
-  function triggerDownload(url, filename) {
-    const a = document.createElement('a')
-    a.href = url; a.download = filename
-    document.body.appendChild(a); a.click()
-    document.body.removeChild(a)
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
- 
-  // ── Clear all ─────────────────────────────────────────────────────────────────
-
-  clearLink.addEventListener('click', () => {
-    items = []; results = {}
-    queue.length = 0
-    fileList.innerHTML = ''
-    summary.style.display = 'none'
-    recompressBtn.style.display = 'none'
-    settingsDirty = false
-  })
-
-  // ── Event listeners for pill buttons and recompress ──────────────────────────
-
-  document.querySelectorAll('.pill').forEach(btn => {
-    btn.addEventListener('click', () => setPill(btn))
-  })
-
-  recompressBtn.addEventListener('click', recompress)
-
-  setUploadLocked(true)
+refresh()
