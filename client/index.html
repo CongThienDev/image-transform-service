@@ -1,81 +1,208 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ImgPress — Image Compressor</title>
+  <title>Nén & đổi định dạng ảnh, video ngay trên trình duyệt</title>
+  <meta name="description" content="Giảm dung lượng ảnh, đổi định dạng, nén video, tạo GIF. Miễn phí, không cần đăng ký, file không rời khỏi máy bạn.">
+  <meta name="theme-color" content="#f7f5ff">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
 <body>
-<div class="page">
-  <div class="hero">
-    <div class="brand">
-      <p class="brand-eyebrow">Image optimizer</p>
-      <h1>Img<em>Press</em></h1>
-      <p class="brand-sub">Batch-compress images in your browser with fast presets, before/after compare, and one-click ZIP download.</p>
-    </div>
-  </div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></symbol>
+  <symbol id="i-vid" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3.5v11L16 14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4c-7 0-12 5-12 12v4M8 16h7M10 12h6"/><path d="M20 4c0 7-4 12-12 12"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14m0 0-4-4m4 4-4 4M20 16H6m0 0 4-4m-4 4 4 4"/></symbol>
+  <symbol id="i-resize" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="i-gif" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10H8.5A1.5 1.5 0 0 0 7 11.5v1A1.5 1.5 0 0 0 8.5 14H10v-2M13 10v4M16 14v-4h2M16 12h1.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
 
-  <div class="panel">
-    <div class="flow-steps">
-      <div class="step-chip step-chip-active" id="step-format">Step 1: Choose output type</div>
-      <div class="step-chip" id="step-upload">Step 2: Upload images</div>
-    </div>
-    <p class="flow-hint" id="flow-hint">Tip: pick WebP first for best speed/size balance.</p>
+<header class="top">
+  <a class="brand" href="./" aria-label="Trang chủ">
+    <span class="logo" aria-hidden="true"><svg><use href="#i-feather"/></svg></span>
+    <span>Nén <b>ảnh &amp; video</b></span>
+  </a>
+  <p class="privacy"><svg aria-hidden="true"><use href="#i-lock"/></svg> File không rời khỏi máy bạn</p>
+</header>
 
-    <div id="drop-zone">
-      <input type="file" id="file-input" accept="image/*" multiple>
-      <h2 id="drop-title">Select output format first</h2>
-      <p id="drop-sub">Step 1 is required before upload</p>
-    </div>
+<main class="page" data-step="1">
+  <ol class="steps" aria-label="Các bước">
+    <li id="st-1" class="active"><span>1</span><em>Chọn file</em></li>
+    <li id="st-2"><span>2</span><em>Chọn cách làm</em></li>
+    <li id="st-3"><span>3</span><em>Tải về</em></li>
+  </ol>
 
-    <div class="controls">
-      <div class="pill-group">
-        <button class="pill" data-val="auto">Auto</button>
-        <button class="pill" data-val="webp">WebP</button>
-        <button class="pill" data-val="avif">AVIF</button>
-        <button class="pill" data-val="jpeg">JPEG</button>
-        <button class="pill" data-val="png">PNG</button>
+  <!-- Step 1: landing -->
+  <section id="landing" class="landing" aria-labelledby="h-land">
+    <h1 id="h-land">Ảnh, video nặng quá?<br><span class="grad">Làm nhẹ trong vài giây.</span></h1>
+    <p class="sub">Thả file vào, chọn việc muốn làm, tải về. Miễn phí, không cần đăng ký.</p>
+    <label id="drop" class="drop" tabindex="0">
+      <input type="file" id="file-input" accept="image/*,video/*" multiple class="sr-only">
+      <span class="drop-art" aria-hidden="true">
+        <span class="tile t1"><svg><use href="#i-img"/></svg></span>
+        <span class="tile t2"><svg><use href="#i-up"/></svg></span>
+        <span class="tile t3"><svg><use href="#i-vid"/></svg></span>
+      </span>
+      <strong>Kéo thả ảnh hoặc video vào đây</strong>
+      <span class="btn primary pill">Chọn file từ máy</span>
+      <span class="hint">Tối đa 20 file · ảnh đến <b id="max-img"></b> MB · video đến <b id="max-vid"></b> MB</span>
+    </label>
+    <ul class="uses" aria-label="Dùng để làm gì">
+      <li>📧 Gửi email không bị quá dung lượng</li>
+      <li>🌐 Ảnh web tải nhanh hơn</li>
+      <li>🎞️ Cắt video thành ảnh động GIF</li>
+    </ul>
+  </section>
+
+  <p id="notice" class="notice" role="alert" hidden></p>
+
+  <!-- Step 2 & 3 -->
+  <div id="work" class="work" hidden>
+    <section id="options" class="panel" aria-labelledby="h-opt">
+      <h2 id="h-opt">Bạn muốn làm gì?</h2>
+
+      <fieldset id="img-opts" hidden>
+        <legend><svg aria-hidden="true"><use href="#i-img"/></svg> Với ảnh</legend>
+        <div class="goals" role="radiogroup">
+          <label class="goal"><input type="radio" name="img-goal" value="compress" checked><span class="gi"><svg><use href="#i-feather"/></svg></span><b>Làm nhẹ ảnh</b><small>Giữ nguyên kích thước, giảm dung lượng</small></label>
+          <label class="goal"><input type="radio" name="img-goal" value="resize"><span class="gi"><svg><use href="#i-resize"/></svg></span><b>Thu nhỏ ảnh</b><small>Ảnh nhỏ lại, nhẹ hơn rất nhiều</small></label>
+          <label class="goal"><input type="radio" name="img-goal" value="convert"><span class="gi"><svg><use href="#i-swap"/></svg></span><b>Đổi loại file</b><small>Sang JPG, PNG, WebP…</small></label>
+        </div>
+
+        <div class="sub-opt" data-for="img-goal=convert">
+          <p class="label">Đổi sang loại nào?</p>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="img-format" value="jpeg"><b>JPG</b><small>Mở được ở mọi nơi</small></label>
+            <label class="chip"><input type="radio" name="img-format" value="webp" checked><b>WebP</b><small>Nhẹ, hợp đăng web</small></label>
+            <label class="chip"><input type="radio" name="img-format" value="png"><b>PNG</b><small>Giữ nền trong suốt</small></label>
+            <label class="chip"><input type="radio" name="img-format" value="avif"><b>AVIF</b><small>Nhẹ nhất, máy cũ khó mở</small></label>
+          </div>
+        </div>
+
+        <div class="sub-opt" data-for="img-goal=resize">
+          <p class="label">Dùng ảnh để làm gì?</p>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="img-width" value="800"><b>Gửi tin nhắn, email</b><small>Rộng 800px</small></label>
+            <label class="chip"><input type="radio" name="img-width" value="1280"><b>Đăng web, blog</b><small>Rộng 1280px</small></label>
+            <label class="chip"><input type="radio" name="img-width" value="1920" checked><b>Xem toàn màn hình</b><small>Rộng 1920px</small></label>
+            <label class="chip"><input type="radio" name="img-width" value="2560"><b>In ấn, màn lớn</b><small>Rộng 2560px</small></label>
+          </div>
+        </div>
+
+        <div class="sub-opt">
+          <p class="label">Độ nét</p>
+          <div class="seg" role="radiogroup" aria-label="Độ nét ảnh">
+            <label><input type="radio" name="img-q" value="90"><span>Nét nhất</span></label>
+            <label><input type="radio" name="img-q" value="80" checked><span>Cân bằng</span></label>
+            <label><input type="radio" name="img-q" value="60"><span>Nhẹ nhất</span></label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset id="vid-opts" hidden>
+        <legend><svg aria-hidden="true"><use href="#i-vid"/></svg> Với video</legend>
+        <div class="goals" role="radiogroup">
+          <label class="goal"><input type="radio" name="vid-goal" value="compress" checked><span class="gi"><svg><use href="#i-feather"/></svg></span><b>Làm nhẹ video</b><small>Ra MP4, xem được trên mọi máy</small></label>
+          <label class="goal"><input type="radio" name="vid-goal" value="resize"><span class="gi"><svg><use href="#i-resize"/></svg></span><b>Giảm độ phân giải</b><small>1080p, 720p, 480p</small></label>
+          <label class="goal"><input type="radio" name="vid-goal" value="convert"><span class="gi"><svg><use href="#i-swap"/></svg></span><b>Đổi loại file</b><small>MP4 hoặc WebM</small></label>
+          <label class="goal"><input type="radio" name="vid-goal" value="gif"><span class="gi"><svg><use href="#i-gif"/></svg></span><b>Tạo ảnh động GIF</b><small>Cắt một đoạn ngắn</small></label>
+        </div>
+
+        <div class="sub-opt" data-for="vid-goal=convert">
+          <p class="label">Đổi sang loại nào?</p>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="vid-format" value="mp4" checked><b>MP4</b><small>Phổ biến nhất</small></label>
+            <label class="chip"><input type="radio" name="vid-format" value="webm"><b>WebM</b><small>Dùng cho trang web</small></label>
+          </div>
+        </div>
+
+        <div class="sub-opt" data-for="vid-goal=resize">
+          <p class="label">Độ phân giải</p>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="vid-width" value="1920"><b>1080p</b><small>Nét, xem màn lớn</small></label>
+            <label class="chip"><input type="radio" name="vid-width" value="1280" checked><b>720p</b><small>Xem điện thoại</small></label>
+            <label class="chip"><input type="radio" name="vid-width" value="854"><b>480p</b><small>Nhẹ nhất</small></label>
+          </div>
+        </div>
+
+        <div class="sub-opt grid" data-for="vid-goal=gif">
+          <label>Bắt đầu từ giây <input type="number" id="gif-start" min="0" step="0.5" value="0"></label>
+          <label>Dài bao nhiêu giây <input type="number" id="gif-dur" min="1" max="30" step="1" value="5"></label>
+          <label>Kích thước
+            <select id="gif-width"><option value="320">Nhỏ</option><option value="480" selected>Vừa</option><option value="640">Lớn</option></select></label>
+          <label>Độ mượt
+            <select id="gif-fps"><option value="8">Nhẹ</option><option value="12" selected>Vừa</option><option value="15">Mượt</option></select></label>
+        </div>
+
+        <div class="sub-opt" data-hide-for="vid-goal=gif">
+          <p class="label">Dung lượng tối đa</p>
+          <div class="seg wrap" role="radiogroup" aria-label="Dung lượng tối đa của video">
+            <label><input type="radio" name="vid-cap" value="0" checked><span>Không giới hạn</span></label>
+            <label><input type="radio" name="vid-cap" value="10"><span>10 MB</span></label>
+            <label><input type="radio" name="vid-cap" value="25"><span>25 MB · email</span></label>
+            <label><input type="radio" name="vid-cap" value="50"><span>50 MB</span></label>
+            <label><input type="radio" name="vid-cap" value="custom"><span>Tự nhập</span></label>
+          </div>
+          <label class="custom-cap" data-for="vid-cap=custom">
+            <input type="number" id="vid-max" min="1" step="1" inputmode="decimal" placeholder="VD: 15"> MB
+          </label>
+          <p class="help">Video tạo ra sẽ không vượt quá mức này. Mức càng nhỏ, hình càng kém nét.</p>
+        </div>
+
+        <div class="sub-opt" data-hide-for="vid-goal=gif">
+          <p class="label">Độ nét</p>
+          <div class="seg" role="radiogroup" aria-label="Độ nét video">
+            <label><input type="radio" name="vid-q" value="high"><span>Nét nhất</span></label>
+            <label><input type="radio" name="vid-q" value="medium" checked><span>Cân bằng</span></label>
+            <label><input type="radio" name="vid-q" value="low"><span>Nhẹ nhất</span></label>
+          </div>
+          <label class="switch"><input type="checkbox" id="vid-muted" role="switch"><span aria-hidden="true"></span> Bỏ âm thanh</label>
+        </div>
+        <p class="help">Lần đầu xử lý video, trình duyệt cần tải bộ xử lý khoảng 30 MB.</p>
+      </fieldset>
+    </section>
+
+    <section id="results-wrap" class="panel files" aria-labelledby="h-res">
+      <div class="res-head">
+        <h2 id="h-res">File của bạn</h2>
+        <label class="btn ghost small add" tabindex="0">
+          <input type="file" id="file-more" accept="image/*,video/*" multiple class="sr-only">
+          <svg aria-hidden="true"><use href="#i-plus"/></svg> Thêm file
+        </label>
       </div>
-      <div class="quality-wrap">
-        <label for="q-range">Quality</label>
-        <input type="range" id="q-range" min="1" max="100" value="80" step="1">
-        <span id="quality-val">80</span>
-      </div>
-      <select id="width-sel">
-        <option value="9999" selected>Original</option>
-        <option value="2400">2400px</option>
-        <option value="1600">1600px</option>
-        <option value="1200">1200px</option>
-        <option value="800">800px</option>
-      </select>
-      <button id="recompress-btn" title="Apply changes">Apply</button>
-    </div>
+      <ul id="results" class="results"></ul>
+    </section>
   </div>
+</main>
 
-  <div id="file-list"></div>
-
-  <div id="summary">
-    <div class="summary-grid">
-      <div><div class="stat-val" id="s-orig">—</div><div class="stat-label">Original</div></div>
-      <div><div class="stat-val" id="s-comp">—</div><div class="stat-label">Compressed</div></div>
-      <div><div class="stat-val green" id="s-ratio">—</div><div class="stat-label">Saved</div></div>
-      <button class="dl-zip-btn" id="dl-zip-btn">
-        <span id="dl-label">Download all</span>
-      </button>
-      <a class="clear-link" id="clear-link">Clear all</a>
+<!-- Sticky action bar: always shows the size outcome and the one next action. -->
+<div id="dock" class="dock" hidden>
+  <div class="dock-in">
+    <div class="dock-sum">
+      <span id="summary-label" class="dock-label">Dự kiến</span>
+      <p id="summary" aria-live="polite"></p>
     </div>
-  </div>
-
-  <div class="footer">
-    JPEG • PNG • WebP • AVIF • GIF • TIFF • BMP • HEIC • ICO<br>
-    Lossless • Lossy • Palette quantization • EXIF strip • Auto resize
+    <div class="dock-act">
+      <button id="again" class="btn ghost" hidden><svg aria-hidden="true"><use href="#i-back"/></svg> Đổi tuỳ chọn</button>
+      <button id="reset" class="btn ghost">Làm lại</button>
+      <button id="start" class="btn primary big">Bắt đầu</button>
+      <button id="zip" class="btn primary big" hidden><svg aria-hidden="true"><use href="#i-down"/></svg> Tải tất cả</button>
+    </div>
   </div>
 </div>
 
-<script src="script.js"></script>
+<script type="module" src="script.js"></script>
 </body>
 </html>
